@@ -120,5 +120,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`DRM Video Player running at http://localhost:${PORT}`);
+  console.log(`DubLk Player v0.0.1 running at http://localhost:${PORT}`);
 });
