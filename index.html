@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DRM Video Player</title>
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/shaka-player@4.12.6/dist/controls.min.css"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>DRM Video Player</h1>
+          <p class="subtitle">HLS (.m3u8) &amp; DASH (.mpd) Stream Player</p>
+        </div>
+      </div>
+      <div class="capabilities" id="capabilities">
+        <span class="badge badge-muted" id="badge-eme">Checking EME...</span>
+        <span class="badge badge-muted" id="badge-hevc">Checking HEVC...</span>
+        <span class="badge badge-muted" id="badge-origin">Checking Origin...</span>
+      </div>
+    </header>
+
+    <div id="origin-warning" class="alert alert-warn hidden">
+      <strong>Secure Context Required:</strong> Browser DRM (EME) is blocked on <code>file://</code> URLs. Serve this folder over <code>http://localhost</code> (e.g. <code>node server.js</code>).
+    </div>
+
+    <main class="layout">
+      <section class="player-column">
+        <div class="video-card">
+          <div class="shaka-container" id="video-container">
+            <video
+              autoplay
+              playsinline
+              id="video"
+              class="video-element"
+            ></video>
+          </div>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="telemetry-item">
+            <span class="telemetry-label">Status</span>
+            <span class="telemetry-value" id="stat-status">Idle</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">DRM</span>
+            <span class="telemetry-value" id="stat-drm">—</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Resolution</span>
+            <span class="telemetry-value" id="stat-resolution">—</span>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Audio</span>
+            <span class="telemetry-value" id="stat-audio">—</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Diagnostics &amp; Event Log</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-logs">Clear</button>
+          </div>
+          <pre class="log-box" id="log-box"></pre>
+        </div>
+      </section>
+
+      <aside class="config-column">
+        <form id="player-form" class="panel">
+          <div class="panel-header">
+            <h2>Stream &amp; DRM Config</h2>
+          </div>
+
+          <div class="field">
+            <label for="stream-url">Stream URL (.m3u8 / .mpd)</label>
+            <textarea
+              id="stream-url"
+              rows="3"
+              required
+              placeholder="https://example.com/stream/index.m3u8"
+            >https://dublk-video-auth.pixelcgstudio2025.workers.dev/Movies/Puss.in.Boots.2011.1080p.10bit.DUAL-AUDIO.BluRay.x265.HEVC-DubLk.com/index.m3u8?exp=1797275269&sig=7f3a3c05edac7a02f0e3510087cdfab4e8884ae3a9b8825eb2eebeac8c980cf1</textarea>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="use-proxy" checked />
+            <span>Use local CORS proxy (<code>/proxy</code>)</span>
+          </label>
+
+          <div class="field">
+            <label>DRM Mode</label>
+            <div class="tabs" role="tablist">
+              <button type="button" class="tab active" data-mode="static">Key ID + Key</button>
+              <button type="button" class="tab" data-mode="license">License Server</button>
+              <button type="button" class="tab" data-mode="none">None / HLS Key</button>
+            </div>
+          </div>
+
+          <div id="mode-static" class="mode-section">
+            <div class="mode-header">
+              <span>Key Pairs (Hex or Base64URL)</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-add-key">+ Add Key</button>
+            </div>
+            <div id="key-rows" class="key-rows"></div>
+            <details class="json-import">
+              <summary>Import Keys JSON</summary>
+              <textarea
+                id="json-keys-input"
+                rows="3"
+                placeholder='{"keyIdHexOrBase64": "keyHexOrBase64"}'
+              ></textarea>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-import-json">
+                Apply JSON
+              </button>
+            </details>
+          </div>
+
+          <div id="mode-license" class="mode-section hidden">
+            <div class="field">
+              <label for="license-url">License Server URL</label>
+              <input
+                type="url"
+                id="license-url"
+                placeholder="https://license.example.com/drm"
+              />
+            </div>
+            <div class="field">
+              <label for="license-headers">Custom Headers (optional JSON)</label>
+              <textarea
+                id="license-headers"
+                rows="2"
+                placeholder='{"Authorization": "Bearer ..."}'
+              ></textarea>
+            </div>
+          </div>
+
+          <div id="mode-none" class="mode-section hidden">
+            <p class="hint">
+              Plays without injecting DRM key overrides. Use this for unencrypted streams or HLS manifests that specify their own <code>#EXT-X-KEY</code> URI.
+            </p>
+          </div>
+
+          <div class="actions">
+            <button type="submit" class="btn btn-primary" id="btn-load">Load &amp; Play</button>
+            <button type="button" class="btn btn-secondary" id="btn-unload">Unload</button>
+          </div>
+        </form>
+      </aside>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.12.6/dist/shaka-player.ui.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
