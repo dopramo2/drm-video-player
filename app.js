@@ -1,8 +1,14 @@
 (() => {
   const video = document.getElementById('video');
   const videoContainer = document.getElementById('video-container');
+  const iframePlayer = document.getElementById('iframe-player');
   const form = document.getElementById('player-form');
   const streamUrlInput = document.getElementById('stream-url');
+  const iframeInput = document.getElementById('iframe-input');
+  const iframeFileInput = document.getElementById('iframe-file');
+  const iframePlaylistWrap = document.getElementById('iframe-playlist-wrap');
+  const iframePlaylistEl = document.getElementById('iframe-playlist');
+  const iframeCountEl = document.getElementById('iframe-count');
   const keyRowsEl = document.getElementById('key-rows');
   const licenseUrlInput = document.getElementById('license-url');
   const licenseHeadersInput = document.getElementById('license-headers');
@@ -18,6 +24,8 @@
   let player = null;
   let ui = null;
   let drmMode = 'static'; // 'static' | 'license' | 'none'
+  let sourceType = 'stream'; // 'stream' | 'iframe'
+  let parsedIframes = [];
 
   function log(level, message, detail = null) {
     const time = new Date().toLocaleTimeString();
@@ -83,9 +91,97 @@
     keyRowsEl.appendChild(row);
   }
 
+  function switchSource(type) {
+    sourceType = type;
+    document.querySelectorAll('.source-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.source === type);
+    });
+    document.getElementById('source-stream').classList.toggle('hidden', type !== 'stream');
+    document.getElementById('source-iframe').classList.toggle('hidden', type !== 'iframe');
+    streamUrlInput.required = type === 'stream';
+  }
+
+  function extractTitleFromUrl(src) {
+    try {
+      const parsed = new URL(src);
+      const movie = parsed.searchParams.get('movie');
+      if (movie) {
+        return decodeURIComponent(movie).replace(/\./g, ' ');
+      }
+      return parsed.hostname + parsed.pathname;
+    } catch {
+      return src;
+    }
+  }
+
+  function parseIframes(rawText) {
+    const results = [];
+    const iframeRegex = /<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>/gi;
+    let match;
+    while ((match = iframeRegex.exec(rawText)) !== null) {
+      const src = (match[1] || match[2] || match[3] || '').trim();
+      if (src) {
+        results.push({ src, title: extractTitleFromUrl(src) });
+      }
+    }
+
+    if (results.length === 0) {
+      rawText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => /^https?:\/\//i.test(l))
+        .forEach((src) => {
+          results.push({ src, title: extractTitleFromUrl(src) });
+        });
+    }
+
+    return results;
+  }
+
+  async function showIframeMode(item, activeIndex = 0) {
+    if (player) {
+      await player.unload();
+    }
+    videoContainer.classList.add('hidden');
+    iframePlayer.classList.remove('hidden');
+    iframePlayer.src = item.src;
+
+    setStatus('Playing (Iframe)');
+    statDrm.textContent = 'Iframe Embed';
+    statResolution.textContent = 'Embed';
+    statAudio.textContent = item.title;
+    log('INFO', `Loaded iframe: ${item.title}`, { src: item.src });
+
+    iframePlaylistEl.querySelectorAll('.iframe-item').forEach((el, idx) => {
+      el.classList.toggle('active', idx === activeIndex);
+    });
+  }
+
+  function renderIframePlaylist(items) {
+    parsedIframes = items;
+    iframeCountEl.textContent = String(items.length);
+    iframePlaylistEl.innerHTML = '';
+
+    if (items.length === 0) {
+      iframePlaylistWrap.classList.add('hidden');
+      return;
+    }
+
+    iframePlaylistWrap.classList.remove('hidden');
+    items.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'iframe-item';
+      btn.textContent = `${idx + 1}. ${item.title}`;
+      btn.title = item.src;
+      btn.addEventListener('click', () => showIframeMode(item, idx));
+      iframePlaylistEl.appendChild(btn);
+    });
+  }
+
   function switchMode(mode) {
     drmMode = mode;
-    document.querySelectorAll('.tab').forEach((btn) => {
+    document.querySelectorAll('.tab:not(.source-tab)').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === mode);
     });
     document.getElementById('mode-static').classList.toggle('hidden', mode !== 'static');
@@ -202,6 +298,10 @@
   async function loadStream() {
     if (!player) return;
 
+    iframePlayer.classList.add('hidden');
+    iframePlayer.src = 'about:blank';
+    videoContainer.classList.remove('hidden');
+
     const url = streamUrlInput.value.trim();
     if (!url) {
       log('ERROR', 'Please enter a stream URL.');
@@ -297,8 +397,26 @@
   }
 
   // Event listeners
-  document.querySelectorAll('.tab').forEach((btn) => {
+  document.querySelectorAll('.source-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchSource(btn.dataset.source));
+  });
+
+  document.querySelectorAll('.tab:not(.source-tab)').forEach((btn) => {
     btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+  });
+
+  iframeFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const text = await file.text();
+    iframeInput.value = text;
+    const items = parseIframes(text);
+    renderIframePlaylist(items);
+    if (items.length > 0) {
+      await showIframeMode(items[0], 0);
+    } else {
+      log('ERROR', `No valid <iframe> src or URL found in ${file.name}.`);
+    }
   });
 
   document.getElementById('btn-add-key').addEventListener('click', () => addKeyRow());
@@ -321,20 +439,34 @@
   document.getElementById('btn-unload').addEventListener('click', async () => {
     if (player) {
       await player.unload();
-      setStatus('Idle');
-      statDrm.textContent = '—';
-      statResolution.textContent = '—';
-      statAudio.textContent = '—';
-      log('INFO', 'Stream unloaded.');
     }
+    iframePlayer.src = 'about:blank';
+    iframePlayer.classList.add('hidden');
+    videoContainer.classList.remove('hidden');
+    setStatus('Idle');
+    statDrm.textContent = '—';
+    statResolution.textContent = '—';
+    statAudio.textContent = '—';
+    log('INFO', 'Player unloaded.');
   });
 
   document.getElementById('btn-clear-logs').addEventListener('click', () => {
     logBox.textContent = '';
   });
 
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (sourceType === 'iframe') {
+      const items = parseIframes(iframeInput.value);
+      renderIframePlaylist(items);
+      if (items.length === 0) {
+        setStatus('Config Error');
+        log('ERROR', 'Paste at least one <iframe> snippet or https:// URL.');
+        return;
+      }
+      await showIframeMode(items[0], 0);
+      return;
+    }
     loadStream();
   });
 

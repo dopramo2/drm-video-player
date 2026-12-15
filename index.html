@@ -42,6 +42,13 @@
               class="video-element"
             ></video>
           </div>
+          <iframe
+            id="iframe-player"
+            class="iframe-element hidden"
+            frameborder="0"
+            allow="autoplay; fullscreen; picture-in-picture"
+            allowfullscreen
+          ></iframe>
         </div>
 
         <div class="telemetry-grid">
@@ -78,6 +85,34 @@
             <h2>Stream &amp; DRM Config</h2>
           </div>
 
+          <div class="field">
+            <label>Source Type</label>
+            <div class="tabs source-tabs" role="tablist">
+              <button type="button" class="tab source-tab active" data-source="stream">Stream URL (.m3u8 / .mpd)</button>
+              <button type="button" class="tab source-tab" data-source="iframe">Iframe Embed / Upload</button>
+            </div>
+          </div>
+
+          <div id="source-iframe" class="hidden">
+            <div class="field">
+              <label for="iframe-input">Paste &lt;iframe&gt; code (one or more)</label>
+              <textarea
+                id="iframe-input"
+                rows="5"
+                placeholder='<iframe src="https://player.dublkplayer.online/?movie=..." width="100%" height="450" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>'
+              ></textarea>
+            </div>
+            <div class="field">
+              <label for="iframe-file">Or upload .txt / .html file with iframes</label>
+              <input type="file" id="iframe-file" accept=".txt,.html,.htm" />
+            </div>
+            <div id="iframe-playlist-wrap" class="field hidden">
+              <label>Parsed Iframes (<span id="iframe-count">0</span>)</label>
+              <div id="iframe-playlist" class="iframe-playlist"></div>
+            </div>
+          </div>
+
+          <div id="source-stream">
           <div class="field">
             <label for="stream-url">Stream URL (.m3u8 / .mpd)</label>
             <textarea
@@ -144,6 +179,7 @@
             <p class="hint">
               Plays without injecting DRM key overrides. Use this for unencrypted streams or HLS manifests that specify their own <code>#EXT-X-KEY</code> URI.
             </p>
+          </div>
           </div>
 
           <div class="actions">
